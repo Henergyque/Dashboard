@@ -1920,7 +1920,10 @@ async function checkVersion() {
     const url = String(data && data.url || '').trim();
     const notes = String(data && data.notes || '').trim();
     if (!latest) return;
-    if (latest !== APP_VERSION) {
+    /* Seulement si la version publiee est PLUS RECENTE : une build locale en
+       avance (2.3.0 testee avant sa sortie) ne doit pas se voir proposer de
+       redescendre vers la version publique. */
+    if (latest.localeCompare(APP_VERSION, undefined, { numeric: true }) > 0) {
       if (_nw && url) showUpdateModal(latest, url, notes);
       else { const el = $('updateNotice'); if (el) { el.classList.remove('hidden'); el.innerHTML = `New version available: <strong>${esc(latest)}</strong>`; } }
     } else hideUpdateNotice();
