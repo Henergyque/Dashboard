@@ -1624,12 +1624,12 @@ async function refreshTrackedVersion() {
   } catch (e) {}
 }
 
-function setTrackedHint(v) {
+function setTrackedHint(v, skipRefresh) {
   /* Le jeu de cartes de l'onglet GAMEPLAY suit la version affichée. */
   const tracked = (!v || v === 'all') ? null : v;
   if (tracked !== _trackedVersion) {
     _trackedVersion = tracked;
-    if (currentTab === 'gameplay') refreshGameplay();
+    if (currentTab === 'gameplay' && !skipRefresh) refreshGameplay();
   }
   /* Pastille de l'en-tete : on voit d'un coup d'oeil quelle version tous les
      panneaux affichent, sans aller dans les reglages. */
@@ -1650,6 +1650,10 @@ async function saveTrackedVersion() {
   if (!sel) return;
   const label = btn && btn.childNodes[0];
   const chosen = sel.value || 'all';
+  /* Un envoi a la fois : sans ca, des clics rapproches croisaient leurs PUT et
+     la pastille pouvait annoncer une version que le serveur ne suivait plus. */
+  if (btn && btn.disabled) return;
+  if (btn) btn.disabled = true;
   try {
     const res = await fetch(cfg.url.replace(/\/+$/, '') + '/v1/admin/tracked-version', {
       method: 'PUT',
@@ -1658,22 +1662,30 @@ async function saveTrackedVersion() {
     });
     if (!res.ok) throw new Error('HTTP ' + res.status);
     const data = await res.json();
-    setTrackedHint(data.trackedVersion || 'all');
+    setTrackedHint(data.trackedVersion || 'all', true);   // refreshAllPanels s'en charge juste apres
     if (label) { label.textContent = '✦ APPLIED'; setTimeout(() => { label.textContent = 'APPLY'; }, 2200); }
     /* Le filtre vit cote serveur : tout ce qui est deja affiche est perime,
        on recharge au lieu de laisser cohabiter des chiffres de deux versions. */
     refreshAllPanels();
   } catch (e) {
     if (label) { label.textContent = '✗ ' + e.message; setTimeout(() => { label.textContent = 'APPLY'; }, 2600); }
+  } finally {
+    if (btn) btn.disabled = false;
   }
 }
 
 /* Rappelle tout ce qui depend de la version suivie. Le WebSocket poussera de
    lui-meme le prochain instantane, mais l'attendre laisserait les compteurs
    sur les anciennes valeurs pendant plusieurs secondes. */
+let _refreshGen = 0;
 async function refreshAllPanels() {
   /* En serie et non en rafale : lancer les quinze appels d'un coup saturait le
-     limiteur, et les panneaux rejetes restaient vides sans message. */
+     limiteur, et les panneaux rejetes restaient vides sans message.
+     Chaque appel porte un numero : quand une bascule plus recente relance la
+     serie, l'ancienne s'arrete a l'etape suivante. Sinon plusieurs bascules
+     empilaient autant de series en parallele (serveur bloque par les routes
+     lourdes) et une serie perimee repeignait des panneaux avec l'ancienne version. */
+  const gen = ++_refreshGen;
   const steps = [
     () => api('/v1/live').then(d => d && d.live && renderLive(d.live)),
     refreshDropoff, refreshProgression, refreshConcurrent, refreshNewPlayers,
@@ -1681,6 +1693,7 @@ async function refreshAllPanels() {
     refreshGameplay, refreshSurveys, fetchReports, fetchLinks
   ];
   for (const step of steps) {
+    if (gen !== _refreshGen) return;
     try { await step(); } catch (e) {}
   }
 }
