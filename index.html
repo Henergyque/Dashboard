@@ -201,6 +201,13 @@
             </div>
             <div id="npChart"></div>
           </div>
+
+          <!-- progression -->
+          <div class="col12 glass" style="padding:22px 24px">
+            <div class="sect-title">PROGRESSION <span style="font-family:'Sora',sans-serif;font-size:10px;color:#9d84ad;letter-spacing:1px;font-weight:400">· <span id="progScope">LAST 30 DAYS</span></span></div>
+            <div class="sect-sub" id="progSub">—</div>
+            <div style="display:flex;flex-direction:column;gap:13px;margin-top:16px" id="progList"></div>
+          </div>
         </div>
       </section>
 
@@ -275,9 +282,18 @@
               <div style="flex:1"></div>
               <select class="field" id="deathMapSelect" title="Map to display" aria-label="Map to display" style="width:auto;padding:8px 12px;font-size:12px"></select>
             </div>
-            <div id="deathMapWrap" class="hidden" style="position:relative;width:100%;border-radius:12px;overflow:hidden;background:rgba(10,4,16,.6);border:1px solid rgba(255,255,255,.06)">
-              <img id="deathMapImg" alt="" style="display:block;width:100%;height:auto;image-rendering:pixelated">
-              <svg id="deathMapSvg" style="position:absolute;inset:0;width:100%;height:100%" preserveAspectRatio="none"></svg>
+            <div id="deathMapWrap" class="hidden" style="position:relative;width:100%;border-radius:12px;overflow:hidden;background:rgba(10,4,16,.6);border:1px solid rgba(255,255,255,.06);touch-action:none;cursor:grab">
+              <!-- la scene porte l'image ET les croix : zoomer l'une zoome les autres -->
+              <div id="deathMapStage" style="position:absolute;left:0;top:0;transform-origin:0 0;will-change:transform">
+                <img id="deathMapImg" alt="" draggable="false" style="display:block;width:100%;height:auto;image-rendering:pixelated;user-select:none">
+                <svg id="deathMapSvg" style="position:absolute;inset:0;width:100%;height:100%" preserveAspectRatio="none"></svg>
+              </div>
+              <div style="position:absolute;right:10px;top:10px;display:flex;gap:6px">
+                <button class="btn-ghost" id="mapZoomIn" title="Zoom in" aria-label="Zoom in" style="background:rgba(20,10,30,.78);color:#e9d5f0;border:1px solid rgba(255,255,255,.16);width:30px;height:30px;padding:0;font-size:16px">+</button>
+                <button class="btn-ghost" id="mapZoomOut" title="Zoom out" aria-label="Zoom out" style="background:rgba(20,10,30,.78);color:#e9d5f0;border:1px solid rgba(255,255,255,.16);width:30px;height:30px;padding:0;font-size:16px">−</button>
+                <button class="btn-ghost" id="mapZoomReset" title="Reset zoom (double-click)" aria-label="Reset zoom" style="background:rgba(20,10,30,.78);color:#e9d5f0;border:1px solid rgba(255,255,255,.16);height:30px;padding:0 10px;font-size:11px;letter-spacing:1px">FIT</button>
+              </div>
+              <div id="mapZoomLevel" style="position:absolute;left:10px;bottom:8px;font-size:10px;color:#9d84ad;letter-spacing:1px;pointer-events:none"></div>
             </div>
             <div id="deathMapEmpty" style="color:#6f5a80;font-size:12px;padding:60px 0;text-align:center">no captures recorded yet</div>
           </div>
@@ -326,6 +342,20 @@
                 </div>
               </div>
             </div>
+          </div>
+
+          <!-- story milestones (0.5.5) -->
+          <div class="col7 glass" style="padding:22px 24px">
+            <div class="sect-title">STORY MILESTONES</div>
+            <div class="sect-sub">share of the <span id="msBase">0</span> players who entered the game, then share of the step before</div>
+            <div style="display:flex;flex-direction:column;gap:13px;margin-top:16px" id="msList"></div>
+          </div>
+
+          <!-- captures per finished trial (0.5.5) -->
+          <div class="col5 glass" style="padding:22px 24px">
+            <div class="sect-title pink">CAPTURES PER TRIAL</div>
+            <div class="sect-sub">times caught during a trial, for players who finished it</div>
+            <div style="display:flex;flex-direction:column;gap:12px;margin-top:16px" id="capList"></div>
           </div>
 
           <!-- bonus -->

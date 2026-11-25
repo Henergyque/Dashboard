@@ -33,7 +33,11 @@ const MAP_NAMES = {
    a deja vues ; sans cette liste, une version qui vient de sortir n'y
    apparaitrait qu'apres les premieres sessions de joueurs. A completer a chaque
    sortie, la plus recente en tete. */
-const RELEASES = ['0.5.1', '0.4.1'];
+const RELEASES = ['0.5.5', '0.5.1', '0.4.1'];
+/* Editions : le serveur accepte aussi 'demo' (toutes les versions avant la 0.6,
+   donc la demo jusqu'a la 0.5.5) et 'full' (0.6.X et apres) comme version
+   suivie ; tous les panneaux se filtrent alors sur l'edition entiere. */
+const EDITIONS = { demo: 'Demo (≤ 0.5.5)', full: 'Full game (0.6.X)' };
 let _trackedVersion = null;    // version suivie, lue sur le serveur (null = toutes)
 /* Noms propres a une version anterieure : la map 32 s'appelait « Bonus Arbre »
    en 0.4.1, « Bonus Rocher » depuis la 0.5.1. Lu selon la version suivie. */
@@ -534,6 +538,39 @@ async function refreshDropoff() { try { renderDropoff(await api('/v1/stats/dropo
 async function refreshConcurrent() {
   try { renderConcurrent(await api(`/v1/stats/concurrent?rangeMs=${RANGE_MS[ccRange]}&bucketMs=${BUCKET_MS[ccRange]}`)); } catch (e) {}
 }
+// Progression en entonnoir : chaque étape est rapportée à l'étape d'avant, pour
+// ne compter que les joueurs encore là. Ceux qui ont lâché avant sont hors calcul.
+// Le départ est l'intro : quitter à l'écran titre, ce n'est pas avoir commencé.
+// Left / Right / Tree partent tous du Hub (branches parallèles, puis l'Arbre).
+const PROG_ORDER = ['intro','jeu1','jeu2_hub','jeu2_gauche','jeu2_droite','jeu2_arbre','endgame'];
+const PROG_PARENT = { jeu1: 'intro', jeu2_hub: 'jeu1', jeu2_gauche: 'jeu2_hub', jeu2_droite: 'jeu2_hub', jeu2_arbre: 'jeu2_hub', endgame: 'jeu2_arbre' };
+function renderProgression(d) {
+  const list = $('progList');
+  if (!list || !d) return;
+  const byZone = d.byZone || {};
+  const start = byZone.intro || 0;
+  $('progSub').textContent = `${fmtN(start)} players started the game` +
+    (d.since ? ' since then' : ' in the last 30 days') +
+    ' · each % = share of the previous step who made it this far';
+  $('progScope').textContent = d.since
+    ? 'SINCE ' + new Date(d.since).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }).toUpperCase()
+    : 'LAST 30 DAYS';
+  if (!start) { list.innerHTML = '<div style="color:#6f5a80;font-size:12px">no data yet</div>'; return; }
+  const pct = (a, b) => b ? Math.round(a / b * 1000) / 10 : 0;
+  list.innerHTML = PROG_ORDER.map(z => {
+    const n = byZone[z] || 0;
+    const parent = PROG_PARENT[z];
+    const step = parent ? pct(n, byZone[parent] || 0) : 100;
+    const from = parent ? `of ${esc(ZONE_LABELS[parent] || parent)}` : 'start';
+    return `<div>
+      <div class="zone-row-label"><span style="color:#e9d5f0">${esc(ZONE_LABELS[z] || z)}</span>
+        <span style="font-variant-numeric:tabular-nums"><span style="color:#9d84ad;margin-right:12px">${fmtN(n)}</span><span style="color:#ffb3cd;font-weight:600">${step}%</span><span style="color:#6f5a80;font-size:10.5px;margin-left:6px">${from}</span></span></div>
+      <div class="zone-bar-track"><div class="zone-bar-fill" style="width:${Math.min(100, pct(n, start))}%"><div class="sheen2"></div><div class="tip"></div></div></div>
+    </div>`;
+  }).join('');
+}
+async function refreshProgression() { try { renderProgression(await api('/v1/stats/progression')); } catch (e) {} }
+
 async function refreshNewPlayers() { try { renderNewPlayers(await api(`/v1/stats/newplayers?days=${npRange}`)); } catch (e) {} }
 
 // ===================================================================
@@ -625,7 +662,7 @@ let _deathMapId = null;        // carte affichée
    taille en 0.5.1 (6, 11, 12, 22), et des croix 0.4.1 posées sur un fond 0.5.1
    tomberaient à côté. maps/ porte la dernière version (et sert pour « toutes
    versions ») ; chaque version précédente garde ses rendus dans maps/<version>/. */
-const MAP_SETS = { '0.4.1': 'maps/0.4.1/' };
+const MAP_SETS = { '0.5.1': 'maps/0.5.1/', '0.4.1': 'maps/0.4.1/' };
 const mapDir = () => MAP_SETS[_trackedVersion] || 'maps/';
 
 const ENDING_LABELS = { chad: 'Chad Ending', gameover_jeu1: 'Game Over — Trial 1', gameover_jeu2: 'Game Over — Trial 2' };
@@ -767,7 +804,7 @@ function drawDeathMap() {
   if (cnt) cnt.textContent = fmtN(points.reduce((s, p) => s + p.count, 0));
 
   const src = (_mapDir || 'maps/') + info.file;
-  if (img.getAttribute('src') !== src) img.setAttribute('src', src);
+  if (img.getAttribute('src') !== src) { img.setAttribute('src', src); resetMapZoom(); }
 
   /* Le viewBox est en cases, pas en pixels : les croix se placent en coordonnées
      de jeu et suivent automatiquement l'échelle de l'image, quelle que soit la
@@ -789,6 +826,105 @@ function drawDeathMap() {
 
   svg.setAttribute('viewBox', `0 0 ${info.width} ${info.height}`);
   svg.innerHTML = marks;
+}
+
+/* Zoom de la carte des captures (0.5.5) : la carte principale du Trial 3 sera
+   de loin la plus grande, et a la largeur du panneau ses croix deviennent
+   illisibles. Molette ou pincement pour zoomer au point vise, glisser pour se
+   deplacer, double-clic ou FIT pour revenir. La scene porte l'image et le SVG
+   des croix : une seule transformation, rien a recalculer. */
+const mapZoom = { s: 1, x: 0, y: 0 };
+const MAP_ZOOM_MIN = 1, MAP_ZOOM_MAX = 8;
+/* Taille de base : la carte entiere, dans la largeur du panneau et dans 72 % de
+   la hauteur de la fenetre. Sans cette borne, une carte haute (Map026 : 999 px
+   a la largeur du panneau) deborderait de l'ecran avant meme de zoomer. */
+const MAP_MAX_VH = 0.72;
+let _mapBase = { w: 0, h: 0, ox: 0 };
+function layoutMapStage() {
+  const st = $('deathMapStage'), wrap = $('deathMapWrap'), img = $('deathMapImg');
+  if (!st || !wrap || !img || !img.naturalWidth) return;
+  const Ww = wrap.clientWidth, ratio = img.naturalHeight / img.naturalWidth;
+  const w = Math.min(Ww, (window.innerHeight * MAP_MAX_VH) / ratio);
+  _mapBase = { w, h: w * ratio, ox: (Ww - w) / 2 };
+  st.style.width = w + 'px';
+  st.style.height = _mapBase.h + 'px';
+  img.style.width = '100%';
+  img.style.height = '100%';
+  wrap.style.height = _mapBase.h + 'px';
+}
+function applyMapZoom() {
+  const st = $('deathMapStage'), wrap = $('deathMapWrap');
+  if (!st || !wrap) return;
+  layoutMapStage();
+  const { w, h, ox } = _mapBase, Ww = wrap.clientWidth, s = mapZoom.s;
+  /* Coordonnees de la scene, cadre visible = [-ox, Ww - ox] x [0, h]. Plus
+     petite que le cadre : on la centre. Plus grande : pas de vide sur les bords. */
+  mapZoom.x = w * s <= Ww ? (Ww - w * s) / 2 - ox : Math.min(-ox, Math.max(Ww - ox - w * s, mapZoom.x));
+  mapZoom.y = Math.min(0, Math.max(h - h * s, mapZoom.y));
+  st.style.left = ox + 'px';
+  st.style.transform = `translate(${mapZoom.x}px, ${mapZoom.y}px) scale(${s})`;
+  const lv = $('mapZoomLevel');
+  if (lv) lv.textContent = mapZoom.s > 1.01 ? `×${mapZoom.s.toFixed(1)} · drag to move` : 'scroll or pinch to zoom';
+}
+function zoomMapAt(factor, cx, cy) {
+  const s2 = Math.min(MAP_ZOOM_MAX, Math.max(MAP_ZOOM_MIN, mapZoom.s * factor));
+  const k = s2 / mapZoom.s;
+  cx -= _mapBase.ox;            // coordonnees du cadre -> coordonnees de la scene
+  mapZoom.x = cx - (cx - mapZoom.x) * k;
+  mapZoom.y = cy - (cy - mapZoom.y) * k;
+  mapZoom.s = s2;
+  applyMapZoom();
+}
+function resetMapZoom() { mapZoom.s = 1; mapZoom.x = 0; mapZoom.y = 0; applyMapZoom(); }
+function setupMapZoom() {
+  const wrap = $('deathMapWrap');
+  if (!wrap) return;
+  const rel = (e) => { const r = wrap.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+  wrap.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    const [x, y] = rel(e);
+    zoomMapAt(e.deltaY < 0 ? 1.2 : 1 / 1.2, x, y);
+  }, { passive: false });
+  const pts = new Map();
+  let pinch = null;
+  wrap.addEventListener('pointerdown', (e) => {
+    if (e.target.closest('button')) return;
+    wrap.setPointerCapture(e.pointerId);
+    pts.set(e.pointerId, rel(e));
+    pinch = null;
+    wrap.style.cursor = 'grabbing';
+  });
+  wrap.addEventListener('pointermove', (e) => {
+    if (!pts.has(e.pointerId)) return;
+    const prev = pts.get(e.pointerId), cur = rel(e);
+    pts.set(e.pointerId, cur);
+    if (pts.size === 1) {
+      mapZoom.x += cur[0] - prev[0];
+      mapZoom.y += cur[1] - prev[1];
+      applyMapZoom();
+    } else if (pts.size === 2) {
+      const [a, b] = [...pts.values()];
+      const d = Math.hypot(a[0] - b[0], a[1] - b[1]);
+      if (pinch) zoomMapAt(d / pinch, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2);
+      pinch = d;
+    }
+  });
+  const up = (e) => {
+    pts.delete(e.pointerId);
+    if (pts.size < 2) pinch = null;
+    if (!pts.size) wrap.style.cursor = 'grab';
+  };
+  wrap.addEventListener('pointerup', up);
+  wrap.addEventListener('pointercancel', up);
+  wrap.addEventListener('dblclick', resetMapZoom);
+  const mid = () => [wrap.clientWidth / 2, wrap.clientHeight / 2];
+  $('mapZoomIn').addEventListener('click', () => zoomMapAt(1.5, ...mid()));
+  $('mapZoomOut').addEventListener('click', () => zoomMapAt(1 / 1.5, ...mid()));
+  $('mapZoomReset').addEventListener('click', resetMapZoom);
+  window.addEventListener('resize', applyMapZoom);
+  const img = $('deathMapImg');
+  if (img) img.addEventListener('load', applyMapZoom);   // hauteur connue seulement une fois l'image chargee
+  applyMapZoom();
 }
 
 function renderEndings(data) {
@@ -881,6 +1017,76 @@ function renderBonuses(data) {
   listEl.innerHTML = rows.join('');
 }
 
+/* Paliers de l'histoire (0.5.5) : part des joueurs entres en jeu qui ont franchi
+   chaque palier, et part de ceux du palier precedent qui sont alles jusque-la. */
+const MILESTONE_LABELS = {
+  contrat_oneira: "Signed Oneira's contract",
+  fin_jeu1: 'Finished Trial 1',
+  debut_jeu2: 'Started Trial 2',
+  fin_jeu2: 'Finished Trial 2',
+  contrat_saphia: "Saphia's contract",
+  debut_jeu3: 'Started Trial 3 (0.6.X)'
+};
+function renderMilestones(data) {
+  if (!data) return;
+  const list = $('msList');
+  const set = (id, v) => { const el = $(id); if (el) el.textContent = v; };
+  if (data.notTracked) { set('msBase', '—'); if (list) list.innerHTML = notTrackedNote(data.trackedSince); return; }
+  const base = data.base || 0;
+  set('msBase', fmtN(base));
+  if (!list) return;
+  if (!base) { list.innerHTML = '<div style="color:#6f5a80;font-size:12px">no data yet</div>'; return; }
+  const by = data.byMilestone || {};
+  const pct = (a, b) => b ? Math.round(a / b * 1000) / 10 : 0;
+  let prev = null;
+  list.innerHTML = (data.order || Object.keys(MILESTONE_LABELS)).map((id) => {
+    const n = by[id] || 0;
+    const step = prev === null ? null : pct(n, by[prev] || 0);
+    const from = prev === null ? 'of players' : `of “${esc(MILESTONE_LABELS[prev] || prev)}”`;
+    prev = id;
+    return `<div>
+      <div class="zone-row-label"><span style="color:#e9d5f0">${esc(MILESTONE_LABELS[id] || id)}</span>
+        <span style="font-variant-numeric:tabular-nums"><span style="color:#9d84ad;margin-right:12px">${fmtN(n)}</span><span style="color:#ffb3cd;font-weight:600">${pct(n, base)}%</span>${step === null ? '' : `<span style="color:#6f5a80;font-size:10.5px;margin-left:8px">${step}% ${from}</span>`}</span></div>
+      <div class="zone-bar-track"><div class="zone-bar-fill" style="width:${Math.min(100, pct(n, base))}%"><div class="sheen2"></div><div class="tip"></div></div></div>
+    </div>`;
+  }).join('');
+}
+
+/* Captures (0.5.5) : combien de fois les joueurs qui ont TERMINE un jeu se sont
+   fait attraper pendant ce jeu. */
+function renderCaptures(data) {
+  if (!data) return;
+  const el = $('capList');
+  if (!el) return;
+  if (data.notTracked) { el.innerHTML = notTrackedNote(data.trackedSince); return; }
+  const games = data.games || [];
+  const byGame = {}; games.forEach((g) => { byGame[g.game] = g; });
+  const ids = Array.from(new Set([1, 2].concat(games.map((g) => g.game)))).sort((a, b) => a - b);
+  el.innerHTML = ids.map((id) => {
+    const g = byGame[id];
+    if (!g) return `<div style="padding:14px 16px;border-radius:12px;background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.06)"><div class="mini-label">TRIAL ${id}</div><div style="color:#6f5a80;font-size:12px;margin-top:8px">no player finished it yet</div></div>`;
+    const top = Math.max(1, ...g.buckets.map((b) => b.players));
+    const bars = g.buckets.map((b) => `
+      <div style="display:grid;grid-template-columns:44px 1fr 34px;align-items:center;gap:8px;font-size:11px">
+        <span style="color:#9d84ad">${esc(b.label)}</span>
+        <div style="height:6px;border-radius:4px;background:rgba(255,255,255,.05);overflow:hidden"><div style="width:${(b.players / top * 100).toFixed(1)}%;height:100%;background:linear-gradient(90deg,#ff5e97,#c9a2ff)"></div></div>
+        <span style="color:#cdb8d8;text-align:right;font-variant-numeric:tabular-nums">${fmtN(b.players)}</span>
+      </div>`).join('');
+    return `<div style="padding:14px 16px;border-radius:12px;background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.06)">
+      <div style="display:flex;align-items:baseline;gap:10px">
+        <div class="mini-label">TRIAL ${id}</div><div style="flex:1"></div>
+        <div style="font-size:10px;color:#9d84ad;letter-spacing:1px">${fmtN(g.players)} PLAYER${g.players === 1 ? "" : "S"}</div>
+      </div>
+      <div style="display:flex;gap:22px;margin:10px 0 12px">
+        <div><div style="font-size:27px;font-weight:600;color:#ff8ab4;line-height:1">${g.avg}</div><div style="font-size:10px;color:#9d84ad;letter-spacing:1.2px;margin-top:4px">AVERAGE</div></div>
+        <div><div style="font-size:21px;font-weight:600;color:#c9a2ff;line-height:1.25">${g.median}</div><div style="font-size:10px;color:#9d84ad;letter-spacing:1.2px;margin-top:4px">MEDIAN</div></div>
+        <div><div style="font-size:21px;font-weight:600;color:#cdb8d8;line-height:1.25">${g.min}–${g.max}</div><div style="font-size:10px;color:#9d84ad;letter-spacing:1.2px;margin-top:4px">RANGE</div></div>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:5px">${bars}</div>
+    </div>`;
+  }).join('');
+}
+
 /* Clics sur les liens externes du jeu, et rendement des liens d'annonces. */
 const LINK_LABELS = { discord: 'Discord', patreon: 'Patreon', itch: 'Itch.io', announcement: 'Announcement link', changelog: 'Changelog link' };
 const SOURCE_LABELS = { title: 'title screen', exit: 'exit screen', announcement: 'announcement', changelog: 'changelog' };
@@ -922,6 +1128,8 @@ async function refreshGameplay() {
   await refreshDeaths();
   try { renderEndings(await api('/v1/stats/endings')); } catch (e) {}
   try { renderBonuses(await api('/v1/stats/bonuses')); } catch (e) {}
+  try { renderMilestones(await api('/v1/stats/milestones')); } catch (e) {}
+  try { renderCaptures(await api('/v1/stats/captures')); } catch (e) {}
 }
 
 // ===================================================================
@@ -1404,7 +1612,8 @@ async function refreshTrackedVersion() {
       .sort((a, b) => (b || '').localeCompare(a || '', undefined, { numeric: true }));
 
     sel.innerHTML = '<option value="all">All versions</option>' +
-      seen.map(v => '<option value="' + esc(v) + '">' + esc(v) + '</option>').join('');
+      Object.entries(EDITIONS).map(([k, l]) => '<option value="' + k + '">' + esc(l) + '</option>').join('') +
+      seen.filter(v => !EDITIONS[v]).map(v => '<option value="' + esc(v) + '">' + esc(v) + '</option>').join('');
     sel.value = current;
     // une version suivie qui n'a plus aucune session ne serait dans aucune option
     if (sel.value !== current) {
@@ -1426,14 +1635,14 @@ function setTrackedHint(v) {
      panneaux affichent, sans aller dans les reglages. */
   const pill = $('trackedPill');
   if (pill) {
-    pill.textContent = (!v || v === 'all') ? 'ALL VERSIONS' : 'VIEWING ' + v;
+    pill.textContent = (!v || v === 'all') ? 'ALL VERSIONS' : 'VIEWING ' + (EDITIONS[v] ? EDITIONS[v].toUpperCase() : v);
     pill.classList.remove('hidden');
   }
   const el = $('trackedHint');
   if (!el) return;
   el.textContent = (!v || v === 'all')
     ? 'Showing every version at once.'
-    : 'Every panel is showing ' + v + ' only.';
+    : 'Every panel is showing ' + (EDITIONS[v] || v) + ' only.';
 }
 
 async function saveTrackedVersion() {
@@ -1467,7 +1676,7 @@ async function refreshAllPanels() {
      limiteur, et les panneaux rejetes restaient vides sans message. */
   const steps = [
     () => api('/v1/live').then(d => d && d.live && renderLive(d.live)),
-    refreshDropoff, refreshConcurrent, refreshNewPlayers,
+    refreshDropoff, refreshProgression, refreshConcurrent, refreshNewPlayers,
     fetchToday, fetchPlatforms, fetchVersions, fetchSessionStats, fetchLanguages,
     refreshGameplay, refreshSurveys, fetchReports, fetchLinks
   ];
@@ -1728,7 +1937,7 @@ function connect() {
   try { ws = new WebSocket(wsUrl); } catch (e) { setLink(false); return; }
   ws.onopen = () => {
     setLink(true);
-    refreshDropoff(); refreshConcurrent(); refreshNewPlayers();
+    refreshDropoff(); refreshProgression(); refreshConcurrent(); refreshNewPlayers();
     checkVersion(); fetchAnnouncement(); fetchToday(); checkReportsBadge();
     fetchZoneLabels(); fetchPlatforms(); fetchVersions(); fetchSessionStats(); fetchLanguages();
     refreshTrackedVersion();
@@ -1789,6 +1998,7 @@ $('deathMapSelect').addEventListener('change', (e) => {
   drawDeathMap();                                    // croix tout de suite...
   refreshDeaths();                                   // ...classements de la carte ensuite
 });
+setupMapZoom();
 $('annPublish').addEventListener('click', publishAnnouncement);
 $('annDelete').addEventListener('click', deleteAnnouncement);
 $('reportsExport').addEventListener('click', exportReportsCSV);
@@ -1821,6 +2031,7 @@ document.addEventListener('keydown', (e) => {
 // ===================================================================
 setInterval(pollLive, 3000);
 setInterval(refreshDropoff, 60 * 1000);
+setInterval(refreshProgression, 5 * 60 * 1000);
 // Des totaux cumulatifs bougent lentement : inutile de les recharger quand
 // l'onglet n'est même pas affiché.
 setInterval(() => { if (currentTab === 'gameplay') refreshGameplay(); }, 60 * 1000);

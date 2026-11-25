@@ -17,7 +17,7 @@
     glob: true,
     app: {
       name: 'SuccubusStats',
-      version: '2.2.1',
+      version: '2.3.0',
       comments: 'Live owner dashboard for Succubus Games telemetry.'
     }
   });

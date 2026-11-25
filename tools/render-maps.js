@@ -19,7 +19,7 @@ const png = require('./png.js');
 
 // dossier www du jeu ; surchargeable par SG_GAME_WWW si l'arborescence bouge
 const GAME = process.env.SG_GAME_WWW ||
-  path.resolve(__dirname, '../../Succubus Games 0.5.1 - PC/www');
+  path.resolve(__dirname, '../../Succubus Games 0.5.5 - PC/www');
 // dossier de sortie : maps/ pour la derniere version ; pour figer une ancienne
 // version a part, SG_MAPS_OUT=maps/0.4.1 (voir MAP_SETS dans app.js)
 const OUT  = process.env.SG_MAPS_OUT ? path.resolve(__dirname, '..', process.env.SG_MAPS_OUT)
