@@ -40,6 +40,14 @@ const RELEASES = ['0.6.0', '0.5.5', '0.5.1', '0.4.1'];
    suivie ; tous les panneaux se filtrent alors sur l'edition entiere. */
 const EDITIONS = { demo: 'Demo (≤ 0.5.5)', full: 'Full game (0.6.X)' };
 let _trackedVersion = null;    // version suivie, lue sur le serveur (null = toutes)
+/* Contenu du jeu complet (0.6.0 et plus) : fin Saphia, Jeu 3, Bonus 16. Vrai aussi
+   pour « toutes versions » et l'édition full ; faux pour la démo et les 0.5.x. */
+function hasFullContent() {
+  const v = _trackedVersion;
+  if (!v || v === 'full') return true;
+  if (v === 'demo') return false;
+  return v.localeCompare('0.6.0', undefined, { numeric: true }) >= 0;
+}
 /* Noms propres a une version anterieure : la map 32 s'appelait « Bonus Arbre »
    en 0.4.1, « Bonus Rocher » depuis la 0.5.1. Lu selon la version suivie. */
 const MAP_NAMES_BY_VERSION = { '0.4.1': { 32: 'Jeu 2-4 (Bonus Arbre)' } };
@@ -935,7 +943,14 @@ function renderEndings(data) {
   if (!data) return;
   const endings = data.endings || {};
   const reached = data.reached || 0;
-  const rows = Object.entries(endings).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]);
+  /* Les fins que la version permet sont toujours listées, même à 0 : une fin
+     que personne n'atteint, c'est justement ce qu'on veut voir. */
+  const expected = hasFullContent()
+    ? ['chad', 'saphia', 'gameover_jeu1', 'gameover_jeu2', 'gameover_jeu3']
+    : ['chad', 'gameover_jeu1', 'gameover_jeu2'];
+  const all = Object.assign({}, ...expected.map(k => ({ [k]: 0 })), endings);
+  const rows = Object.entries(all).filter(([k, n]) => n > 0 || expected.includes(k))
+    .sort((a, b) => (b[1] - a[1]) || (expected.indexOf(a[0]) - expected.indexOf(b[0])));
   const sum = rows.reduce((s, [, n]) => s + n, 0) || 1;
 
   const reachedEl = $('endReached');
@@ -945,10 +960,13 @@ function renderEndings(data) {
      total des joueurs mélangerait ceux qui n'ont simplement pas fini. */
   const chadEl = $('chadPct');
   if (chadEl) chadEl.textContent = reached ? Math.round((endings.chad || 0) / reached * 100) + '%' : '—';
+  const saphiaBox = $('saphiaBox'), saphiaEl = $('saphiaPct');
+  if (saphiaBox) saphiaBox.style.display = hasFullContent() ? '' : 'none';
+  if (saphiaEl) saphiaEl.textContent = reached ? Math.round((endings.saphia || 0) / reached * 100) + '%' : '—';
 
   const color = (k, i) => ENDING_COLORS[k] || VERSION_COLORS[i % VERSION_COLORS.length];
   const bar = $('endingBar'), listEl = $('endingList');
-  if (bar) bar.innerHTML = rows.map(([k, n], i) =>
+  if (bar) bar.innerHTML = rows.filter(([, n]) => n > 0).map(([k, n], i) =>
     `<div style="width:${Math.round(n / sum * 1000) / 10}%;background:${color(k, i)};box-shadow:inset 0 0 12px rgba(255,255,255,.15)" title="${esc(endingLabel(k))}"></div>`).join('');
   if (listEl) listEl.innerHTML = rows.map(([k, n], i) => `
     <div style="display:flex;align-items:center;gap:9px;font-size:12px">
@@ -972,12 +990,12 @@ function renderEndings(data) {
   set('adRetry', ad.retry); set('adLoad', ad.load); set('adTitle', ad.title);
 }
 
-/* Bonus : part des joueurs de la version qui ont trouvé chacun des 15 bonus.
-   Les 15 sont toujours listés, même à 0 : un bonus que personne ne trouve est
-   précisément l'information recherchée. */
-const BONUS_COUNT = 15;
-// carte du coffre de chaque bonus en 0.5.1 (objet « Bonus N », id 20 + N)
-const BONUS_MAPS = { 1: 35, 2: 10, 3: 11, 4: 12, 5: 12, 6: 21, 7: 29, 8: 22, 9: 33, 10: 25, 11: 25, 12: 26, 13: 26, 14: 34, 15: 32 };
+/* Bonus : part des joueurs de la version qui ont trouvé chacun des bonus
+   (15 jusqu'à la 0.5.5, 16 depuis la 0.6.0). Tous sont toujours listés, même à 0 :
+   un bonus que personne ne trouve est précisément l'information recherchée. */
+const bonusCount = () => hasFullContent() ? 16 : 15;
+// carte du coffre de chaque bonus (objet « Bonus N », id 20 + N) ; le 16 est dans le désert
+const BONUS_MAPS = { 1: 35, 2: 10, 3: 11, 4: 12, 5: 12, 6: 21, 7: 29, 8: 22, 9: 33, 10: 25, 11: 25, 12: 26, 13: 26, 14: 34, 15: 32, 16: 36 };
 /* Panneaux nés en 0.5.1 (bonus, liens, favourite) : sur une version suivie
    antérieure il n'y a rien à mesurer, on le dit plutôt que d'afficher des 0 %. */
 function notTrackedNote(since) {
@@ -1003,7 +1021,7 @@ function renderBonuses(data) {
   const listEl = $('bonusList');
   if (!listEl) return;
   const rows = [];
-  for (let b = 1; b <= BONUS_COUNT; b++) {
+  for (let b = 1, n = bonusCount(); b <= n; b++) {
     const r = Object.assign({ bonus: b, players: 0 }, by[b] || {});
     r.mapId = BONUS_MAPS[b] || r.mapId;
     const pct = total ? r.players / total * 100 : 0;
