@@ -333,6 +333,9 @@ function deadlyMaps() {
         if (c.code !== 122) continue;
         const p = c.parameters;
         if (p[0] > HP_VAR || HP_VAR > p[1]) continue;
+        // 0.6.0 : le Jeu 3 retire une VARIABLE (v20 « Cumul Jeu 3 », un drain qui
+        // grossit a chaque capture) : une soustraction de variable tue aussi
+        if (p[3] === 1 && p[2] === 2) { kills = true; continue; }
         if (p[3] !== 0) continue;                       // operande = constante
         if (p[2] === 1 || p[2] === 2) kills = true;     // add (valeur negative) ou sub
         if (p[2] === 0 && p[4] <= 0) kills = true;      // mise a zero directe

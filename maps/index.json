@@ -72,6 +72,12 @@
       "width": 61,
       "height": 63,
       "file": "map31.png"
+    },
+    "36": {
+      "name": "Désert",
+      "width": 150,
+      "height": 75,
+      "file": "map36.png"
     }
   }
 }

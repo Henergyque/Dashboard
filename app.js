@@ -15,9 +15,9 @@ try { _nw = { path: require('path'), fs: require('fs'), os: require('os'), https
 let ZONE_LABELS = {
   intro: 'Intro / Maison', jeu1: 'Trial 1', jeu2_hub: 'Trial 2 — Hub',
   jeu2_gauche: 'Trial 2 — Left', jeu2_droite: 'Trial 2 — Right', jeu2_arbre: 'Trial 2 — Tree',
-  endgame: 'Endgame', speciales: 'Special rooms', unknown: 'Unknown'
+  endgame: 'Endgame', jeu3: 'Trial 3 — Desert', speciales: 'Special rooms', unknown: 'Unknown'
 };
-const ZONE_ORDER = ['intro','jeu1','jeu2_hub','jeu2_gauche','jeu2_droite','jeu2_arbre','endgame','speciales','unknown'];
+const ZONE_ORDER = ['intro','jeu1','jeu2_hub','jeu2_gauche','jeu2_droite','jeu2_arbre','endgame','jeu3','speciales','unknown'];
 const MAP_NAMES = {
   1:'Introduction',2:'Maison MC',3:'Chambre Succube - 1',4:'Recollection Room',5:'Chambre Succube - 3',
   6:'Jeu 1-1',7:'Jeu 1-2',8:'Jeu 1-4',9:'Jeu 1-3',10:'Jeu 1-5',11:'Jeu 1-6',12:'Jeu 1-7',
@@ -26,14 +26,15 @@ const MAP_NAMES = {
   21:'Jeu 2-2 (Bonus Gauche)',22:'Jeu 2-2 (Grotte)',23:'Jeu 2-3 (Droite)',24:'Jeu 2-3 (Grotte)',
   25:'Jeu 2-3 (Bonus)',26:'Jeu 2-3 (Sommet)',27:'Jeu 2-3 (Grotte Fin)',28:'Jeu 2-2 (Buissons)',
   29:'Jeu 2-2 (Bonus Buissons)',30:'Jeu 2-4 (Arbre Outside)',31:'Jeu 2-4 (Arbre Inside)',
-  32:'Jeu 2-4 (Bonus Rocher)',33:'Jeu 2-3 (Grotte Bonus)',34:'Jeu 2-4 (Bonus Trigger)',35:'Jeu 1-4 (Bonus)'
+  32:'Jeu 2-4 (Bonus Rocher)',33:'Jeu 2-3 (Grotte Bonus)',34:'Jeu 2-4 (Bonus Trigger)',35:'Jeu 1-4 (Bonus)',
+  36:'Jeu 3 (Désert)'
 };
 
 /* Versions publiees. Le selecteur de version suivie liste celles que le serveur
    a deja vues ; sans cette liste, une version qui vient de sortir n'y
    apparaitrait qu'apres les premieres sessions de joueurs. A completer a chaque
    sortie, la plus recente en tete. */
-const RELEASES = ['0.5.5', '0.5.1', '0.4.1'];
+const RELEASES = ['0.6.0', '0.5.5', '0.5.1', '0.4.1'];
 /* Editions : le serveur accepte aussi 'demo' (toutes les versions avant la 0.6,
    donc la demo jusqu'a la 0.5.5) et 'full' (0.6.X et apres) comme version
    suivie ; tous les panneaux se filtrent alors sur l'edition entiere. */
@@ -542,8 +543,8 @@ async function refreshConcurrent() {
 // ne compter que les joueurs encore là. Ceux qui ont lâché avant sont hors calcul.
 // Le départ est l'intro : quitter à l'écran titre, ce n'est pas avoir commencé.
 // Left / Right / Tree partent tous du Hub (branches parallèles, puis l'Arbre).
-const PROG_ORDER = ['intro','jeu1','jeu2_hub','jeu2_gauche','jeu2_droite','jeu2_arbre','endgame'];
-const PROG_PARENT = { jeu1: 'intro', jeu2_hub: 'jeu1', jeu2_gauche: 'jeu2_hub', jeu2_droite: 'jeu2_hub', jeu2_arbre: 'jeu2_hub', endgame: 'jeu2_arbre' };
+const PROG_ORDER = ['intro','jeu1','jeu2_hub','jeu2_gauche','jeu2_droite','jeu2_arbre','endgame','jeu3'];
+const PROG_PARENT = { jeu1: 'intro', jeu2_hub: 'jeu1', jeu2_gauche: 'jeu2_hub', jeu2_droite: 'jeu2_hub', jeu2_arbre: 'jeu2_hub', endgame: 'jeu2_arbre', jeu3: 'endgame' };
 function renderProgression(d) {
   const list = $('progList');
   if (!list || !d) return;
@@ -662,10 +663,11 @@ let _deathMapId = null;        // carte affichée
    taille en 0.5.1 (6, 11, 12, 22), et des croix 0.4.1 posées sur un fond 0.5.1
    tomberaient à côté. maps/ porte la dernière version (et sert pour « toutes
    versions ») ; chaque version précédente garde ses rendus dans maps/<version>/. */
-const MAP_SETS = { '0.5.1': 'maps/0.5.1/', '0.4.1': 'maps/0.4.1/' };
+/* 'demo' = toutes les versions avant la 0.6 : ses cartes sont celles de la 0.5.5. */
+const MAP_SETS = { '0.5.5': 'maps/0.5.5/', demo: 'maps/0.5.5/', '0.5.1': 'maps/0.5.1/', '0.4.1': 'maps/0.4.1/' };
 const mapDir = () => MAP_SETS[_trackedVersion] || 'maps/';
 
-const ENDING_LABELS = { chad: 'Chad Ending', gameover_jeu1: 'Game Over — Trial 1', gameover_jeu2: 'Game Over — Trial 2' };
+const ENDING_LABELS = { chad: 'Chad Ending', saphia: 'Saphia Ending', gameover_jeu1: 'Game Over — Trial 1', gameover_jeu2: 'Game Over — Trial 2', gameover_jeu3: 'Game Over — Trial 3' };
 // gameover_jeu3/4/5 arriveront tout seuls : le libellé retombe sur un formatage générique
 function endingLabel(k) {
   if (ENDING_LABELS[k]) return ENDING_LABELS[k];
@@ -675,7 +677,9 @@ function endingLabel(k) {
 const ENDING_COLORS = {
   chad: 'linear-gradient(180deg,#7dffc4,#27b578)',
   gameover_jeu1: 'linear-gradient(180deg,#ff5e97,#d92665)',
-  gameover_jeu2: 'linear-gradient(180deg,#b98aff,#7c3aed)'
+  gameover_jeu2: 'linear-gradient(180deg,#b98aff,#7c3aed)',
+  gameover_jeu3: 'linear-gradient(180deg,#ffd27a,#d99a1e)',
+  saphia: 'linear-gradient(180deg,#7ad7ff,#1e8fd9)'
 };
 
 async function loadMapIndex() {
@@ -1025,7 +1029,8 @@ const MILESTONE_LABELS = {
   debut_jeu2: 'Started Trial 2',
   fin_jeu2: 'Finished Trial 2',
   contrat_saphia: "Saphia's contract",
-  debut_jeu3: 'Started Trial 3 (0.6.X)'
+  debut_jeu3: 'Started Trial 3 (0.6.X)',
+  fin_06x: 'Finished the 0.6.X content'
 };
 function renderMilestones(data) {
   if (!data) return;
